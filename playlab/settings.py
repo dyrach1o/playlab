@@ -31,7 +31,7 @@ def load_env() -> None:
         from dotenv import load_dotenv
     except ImportError:
         return
-    load_dotenv(ROOT / ".env")
+    load_dotenv(ROOT / ".env", override=True)  # the project's key wins over any older one in the environment
 
 
 def load_config() -> dict[str, Any]:

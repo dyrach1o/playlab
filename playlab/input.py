@@ -167,12 +167,23 @@ class Input:
                 self._held_buttons.discard("right")
             pdi.mouseUp(button="right")
 
+    def zoom(self, steps: int, use_keys: bool = False) -> None:
+        """Zoom the camera: positive steps zoom out, negative zoom in. Wheel over the view centre, or the O / I keys."""
+        steps = max(-30, min(30, int(steps)))
+        if not steps:
+            return
+        if use_keys:
+            key = "o" if steps > 0 else "i"
+            self.key_hold(key, 120 * abs(steps))
+            return
+        self.scroll(-steps, 0.5, 0.5)
+
     def scroll(self, n: int, x: float | None = None, y: float | None = None) -> None:
         n = max(-50, min(50, int(n)))
         point = (x, y) if x is not None and y is not None else None
         if point:
             ax, ay = self._to_abs(*point)
-        self.guard.check("scroll", point=point, n=n)
+        self.guard.check("scroll", point=point, notches=n)
         if point:
             pdi.moveTo(ax, ay)
         for _ in range(abs(n)):

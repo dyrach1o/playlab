@@ -101,6 +101,16 @@ def map_ui(session, region: str = "all", depth: int = 1, max_buttons: int = 24) 
     t0 = time.time()
     session.mark(f"map_ui_{region}_start")
     home = session.describe_screen(hint="the main game HUD with no menus open")
+    for _ in range(3):  # start from the bare HUD: close whatever panel is still open
+        if home.get("screen_type") not in ("menu", "shop", "dialog", "inventory", "purchase_prompt"):
+            break
+        closers = [b for b in home.get("buttons", []) if b.get("kind") == "close" and safe_button(b)]
+        if closers:
+            session.input.click(*_center(closers[0]))
+        else:
+            session.input.tap("esc")
+        session.wait_for_change(1200)
+        home = session.describe_screen(hint="the main game HUD with no menus open")
     home_fp = home["fingerprint"]
     candidates = [b for b in home.get("buttons", []) if safe_button(b) and b.get("kind") not in ("close",)
                   and b.get("region") != "world" and REGION_FILTERS[region](b)]
@@ -311,6 +321,87 @@ def income_rate(series: list[tuple[float, float | None]]) -> float | None:
     vs = np.array([p[1] for p in pts], float)
     slope = np.polyfit(ts, vs, 1)[0]
     return float(slope * 60)
+
+
+def _action_steps(act: dict[str, Any]) -> list[dict[str, Any]]:
+    kind = act.get("type")
+    box = act.get("box") or []
+    ms = max(200, min(int(act.get("ms") or 1200), 6000))
+    if kind in ("click", "hold_click"):
+        if len(box) != 4 or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+            return [{"do": "wait", "ms": 500}]
+        x, y = round((box[0] + box[2]) / 2, 4), round((box[1] + box[3]) / 2, 4)
+        if kind == "click":
+            return [{"do": "click", "x": x, "y": y}]
+        return [{"do": "mouse_hold", "x": x, "y": y, "ms": ms}]
+    if kind == "walk":
+        steps: list[dict[str, Any]] = []
+        turn = float(act.get("turn_deg") or 0)
+        if abs(turn) >= 5:
+            steps.append({"do": "turn", "deg": max(-180.0, min(180.0, turn))})
+        steps.append({"do": "hold", "key": "w", "ms": ms})
+        return steps
+    if kind == "camera":
+        steps = []
+        turn, pitch = float(act.get("turn_deg") or 0), float(act.get("pitch_deg") or 0)
+        if abs(turn) >= 5 or abs(pitch) >= 5:
+            steps.append({"do": "turn", "deg": max(-180.0, min(180.0, turn)), "pitch": max(-60.0, min(60.0, pitch))})
+        if act.get("zoom"):
+            steps.append({"do": "zoom", "steps": max(-10, min(10, int(act["zoom"])))})
+        return steps or [{"do": "wait", "ms": 300}]
+    if kind == "key" and act.get("key"):
+        key = str(act["key"]).lower()
+        if len(key) == 1 or key in ("space", "shift", "tab", "enter", "e", "f", "q", "r"):
+            return [{"do": "tap", "key": key}]
+    return [{"do": "wait", "ms": ms}]
+
+
+def follow_onboarding(session, max_steps: int = 30, seconds: int = 300) -> dict[str, Any]:
+    """Look, decide the next tutorial input with the vision model, do it through the guard, repeat until done."""
+    t0 = time.time()
+    session.mark("onboarding_start")
+    history: list[str] = []
+    log: list[dict[str, Any]] = []
+    loop_hints: list[str] = []
+    done = False
+    stuck = 0
+    last_fp = None
+    error = None
+    from .screens import fingerprint
+    for i in range(max_steps):
+        if time.time() - t0 > seconds:
+            break
+        session.wait_target_front()
+        frame = session.frame()
+        fp = fingerprint(frame)
+        decision = session.vision.next_action(frame, history)
+        act = decision.get("action") or {}
+        if decision.get("loop_hint"):
+            loop_hints.append(decision["loop_hint"])
+        entry = {"i": i, "rel": round(time.time() - session.log.t0, 2), "situation": decision.get("situation"),
+                 "action": act, "tutorial_active": decision.get("tutorial_active")}
+        session.log.log("onboarding_step", **entry)
+        log.append(entry)
+        if decision.get("done"):
+            done = True
+            break
+        if UNSAFE_WORDS.search(str(act.get("reason", ""))):
+            act = {"type": "wait", "ms": 500}
+        res = run_plan(session, _action_steps(act) + [{"do": "wait_change", "timeout_ms": 1500}])
+        history.append(f"{act.get('type')} {act.get('key') or act.get('box') or act.get('turn_deg') or ''}".strip())
+        if res["error"]:
+            error = res["error"]
+            break
+        stuck = stuck + 1 if fp == last_fp else 0
+        last_fp = fp
+        if stuck >= 4:
+            error = "screen did not change for 4 steps"
+            break
+    session.write_json("onboarding.json", {"steps": log, "done": done, "loop_hints": loop_hints, "error": error})
+    session.mark("onboarding_end")
+    return {"steps": len(log), "done": done, "error": error, "loop_hints": loop_hints[-3:],
+            "seconds": round(time.time() - t0, 1), "since": t0,
+            "situations": [s["situation"] for s in log][-12:]}
 
 
 def explore(session, seconds: int = 120, leg_ms: int = 900, run_key: str | None = None) -> dict[str, Any]:

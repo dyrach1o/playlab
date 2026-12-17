@@ -139,9 +139,18 @@ def build(session_dir: Path, game: str, compare_with: str = "our game") -> str:
     else:
         core = TODO.format("run play_loop")
 
-    first = [f"- {_fmt_s(x['rel'])}: {x.get('type')} {x.get('label') or x.get('title') or x.get('screen_type') or ''}"
+    onboarding = _load(session_dir / "onboarding.json") or {}
+    t0 = (timeline.get("timeline") or [{}])[0].get("rel", 0) if timeline.get("timeline") else 0
+    first = [(x.get("rel", 0), f"{x.get('type')} {x.get('label') or x.get('title') or x.get('screen_type') or ''}")
              for x in timeline.get("timeline", []) if x.get("type") in ("mark", "new_screen", "purchase_prompt")
              and x.get("rel", 0) <= 600]
+    first += [(s.get("rel", 0) - t0, f"tutorial: {s.get('situation')} → {(s.get('action') or {}).get('type')}")
+              for s in onboarding.get("steps", []) if s.get("rel", 0) <= 600]
+    first = [f"- {_fmt_s(rel)}: {text}" for rel, text in sorted(first, key=lambda p: p[0])]
+    if onboarding.get("loop_hints"):
+        hints = "\n".join(f"- {h}" for h in dict.fromkeys(onboarding["loop_hints"]))
+        core = ("Loop as read during onboarding:\n" + hints + "\n\n" + core) if loop else \
+               ("Loop as read during onboarding:\n" + hints + "\n\n" + TODO.format("run play_loop to time it"))
 
     def section(key: str, hint: str) -> str:
         hits = _matches(screens, key)

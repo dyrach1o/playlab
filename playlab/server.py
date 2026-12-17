@@ -167,6 +167,13 @@ def turn(degrees: float, pitch: float = 0.0) -> dict:
 
 
 @mcp.tool()
+def zoom(steps: int, use_keys: bool = False) -> dict:
+    """Zoom the camera: positive steps out, negative in (mouse wheel over the view, or the O / I keys)."""
+    _s().input.zoom(steps, use_keys)
+    return {"ok": True}
+
+
+@mcp.tool()
 def scroll(n: int, x: float | None = None, y: float | None = None) -> dict:
     """Scroll the wheel n notches (negative = down), optionally over a point."""
     _s().input.scroll(n, x, y)
@@ -216,6 +223,14 @@ def play_loop(seconds: int = 300, currency_roi: str | None = None) -> list:
     """Repeat the game's calibrated core loop (game yaml loop.steps) and log currency over time."""
     res = skills.play_loop(_s(), seconds, currency_roi)
     return [res, _sheet(res["since"], 12)]
+
+
+@mcp.tool()
+def follow_onboarding(max_steps: int = 30, seconds: int = 300) -> list:
+    """Play through the game's opening: each step reads the screen, picks the next tutorial input (click, walk, key,
+    hold, wait) and sends it through the guard. Stops when the tutorial is done, the screen is stuck, or limits hit."""
+    res = skills.follow_onboarding(_s(), max_steps, seconds)
+    return [res, _sheet(res["since"], 16)]
 
 
 @mcp.tool()

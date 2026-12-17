@@ -158,7 +158,25 @@ class Session:
                          ms=round(res.ms, 1))
         return out
 
+    def wait_target_front(self, timeout_s: float | None = None) -> None:
+        """Block until the game window is the foreground window, so what is read is the game and not a cover."""
+        timeout_s = self.guard.focus_wait if timeout_s is None else timeout_s
+        deadline = time.time() + timeout_s
+        logged = False
+        while self.procs.foreground_exe().lower() != self.target_exe.lower():
+            if not logged:
+                self.log.log("pause", action="look", foreground=self.procs.foreground_exe())
+                logged = True
+            if time.time() > deadline:
+                raise RuntimeError(f"{self.target_exe} is not in front; bring it forward and retry")
+            self.guard.interruptible_sleep(0.1)
+        if logged:
+            time.sleep(0.3)  # let a fresh frame of the game arrive
+            self.log.log("resume", action="look")
+
     def describe_screen(self, hint: str = "", force: bool = False) -> dict[str, Any]:
+        if self.guard.mode != "observe":
+            self.wait_target_front()
         img = self.frame()
         fp = screens.fingerprint(img)
         hit = None if force else self.screen_cache.lookup(fp)

@@ -65,6 +65,16 @@ def test_safe_button():
     assert not safe_button({"label": "Bad", "kind": "nav", "box": [0.5, 0.5, 0.4, 0.4]})
 
 
+def test_onboarding_action_steps():
+    from playlab.skills import _action_steps
+    assert _action_steps({"type": "click", "box": [0.4, 0.4, 0.6, 0.6]}) == [{"do": "click", "x": 0.5, "y": 0.5}]
+    assert _action_steps({"type": "walk", "turn_deg": -45, "ms": 900}) == [
+        {"do": "turn", "deg": -45.0}, {"do": "hold", "key": "w", "ms": 900}]
+    assert _action_steps({"type": "key", "key": "E"}) == [{"do": "tap", "key": "e"}]
+    assert _action_steps({"type": "click", "box": [2, 2, 3, 3]})[0]["do"] == "wait"
+    assert _action_steps({"type": "key", "key": "alt+f4"})[0]["do"] == "wait"
+
+
 def test_fit_geometric():
     fit = fit_curve([(i, 100 * 1.5 ** i) for i in range(6)])
     assert fit["model"] == "geometric"

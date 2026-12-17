@@ -32,6 +32,24 @@ Rules: boxes are normalised 0-1 (x0,y0 top-left, x1,y1 bottom-right) of the whol
 Set purchase_prompt true only for Roblox's own Robux purchase dialog. List every clickable button you can see."""
 
 
+NEXT_ACTION_PROMPT = """You are helping a player get through the opening of a Roblox game. Look at this screenshot and decide
+the single next input that moves the player forward in the tutorial or the core activity. Reply with JSON only:
+{
+ "situation": "one sentence: what the game is asking for right now",
+ "tutorial_active": true,
+ "done": false,
+ "action": {"type": "click|walk|key|hold_click|camera|wait", "box": [x0,y0,x1,y1], "turn_deg": 0, "pitch_deg": 0,
+            "zoom": 0, "ms": 1200, "key": "e", "reason": "short"},
+ "loop_hint": "if the core repeated activity is now clear, describe it as inputs (e.g. 'hold click on monsters, walk to the sell pad'), else empty"
+}
+Fields: click and hold_click use box (the button or object, normalised 0-1); walk turns the camera by turn_deg
+(negative = left) and then holds W for ms; key presses the key shown on screen; camera turns by turn_deg, tilts by pitch_deg (negative = look down) and zooms
+by zoom steps (positive = out), for when the target is off screen or too close; wait does nothing for ms.
+Rules: never choose anything that costs Robux (R$ symbol, game passes, Premium, 'Buy' with the Robux icon); close such
+offers with their X instead. Prefer arrows, highlighted buttons, glowing paths and on-screen instructions. Set done true when
+no tutorial instruction is visible and the player is free to play."""
+
+
 class VisionError(RuntimeError):
     pass
 
@@ -72,8 +90,19 @@ class Vision:
                 self.log.log("vision_error", model=model, error=str(exc)[:300])
         raise VisionError(str(last))
 
-    def _call(self, model: str, image_url: str, hint: str) -> dict[str, Any]:
-        content: list[dict[str, Any]] = [{"type": "text", "text": PROMPT + (f"\nContext: {hint}" if hint else "")},
+    def next_action(self, img: np.ndarray, history: list[str]) -> dict[str, Any]:
+        """Ask for the next tutorial input. Never cached: the same screen can need different inputs over time."""
+        if not self.available():
+            raise VisionError("OPENROUTER_API_KEY or vision.model is not set")
+        if self.spent >= self.max_usd:
+            raise VisionError(f"session vision budget of ${self.max_usd} used")
+        jpeg = imaging.to_jpeg(img, 82, self.max_edge)
+        url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+        hint = "Inputs already tried, oldest first: " + "; ".join(history[-8:]) if history else ""
+        return self._call(self.model, url, hint, prompt=NEXT_ACTION_PROMPT)
+
+    def _call(self, model: str, image_url: str, hint: str, prompt: str = PROMPT) -> dict[str, Any]:
+        content: list[dict[str, Any]] = [{"type": "text", "text": prompt + (f"\nContext: {hint}" if hint else "")},
                                          {"type": "image_url", "image_url": {"url": image_url}}]
         body = {"model": model, "messages": [{"role": "user", "content": content}], "temperature": 0,
                 "max_tokens": 2500, "response_format": {"type": "json_object"}, "usage": {"include": True}}

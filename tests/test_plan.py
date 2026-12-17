@@ -75,6 +75,20 @@ def test_plan_reports_purchase_prompt(log, fake_keys):
     assert res["results"][0]["purchase_prompt"]["prompt"] is True
 
 
+def test_camera_turn_zoom_and_keys(log, fake_keys, monkeypatch):
+    import playlab.input as inp
+    wheel = []
+    monkeypatch.setattr(inp, "_wheel", lambda d: wheel.append(d))
+    s = FakeSession(log)
+    res = run_plan(s, [{"do": "turn", "deg": 45, "pitch": -10}, {"do": "zoom", "steps": 3},
+                       {"do": "zoom", "steps": -2}, {"do": "tap", "key": "e"}, {"do": "zoom", "steps": 1, "keys": True}],
+                   default_gap_ms=0)
+    assert res["error"] is None
+    assert wheel == [-120] * 3 + [120] * 2  # out = wheel back, in = wheel forward
+    assert ("press", "e") in fake_keys.sent and ("down", "o") in fake_keys.sent
+    assert ("mdown", "right") in fake_keys.sent and not fake_keys.down
+
+
 def test_plan_ocr_step(log, fake_keys):
     s = FakeSession(log)
     res = run_plan(s, [{"do": "ocr", "roi": "coins"}])
