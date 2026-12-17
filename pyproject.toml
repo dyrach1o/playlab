@@ -1,0 +1,40 @@
+[project]
+name = "playlab"
+version = "0.1.0"
+description = "Screen-and-input game observation toolkit for Roblox design research"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=1.2",
+  "numpy",
+  "opencv-python-headless",
+  "Pillow",
+  "imagehash",
+  "mss",
+  "dxcam; sys_platform == 'win32'",
+  "pydirectinput-rgx; sys_platform == 'win32'",
+  "pynput",
+  "psutil",
+  "httpx",
+  "pyyaml",
+  "python-dotenv",
+  "rapidocr-onnxruntime",
+  "winrt-Windows.Media.Ocr; sys_platform == 'win32'",
+  "winrt-Windows.Graphics.Imaging; sys_platform == 'win32'",
+  "winrt-Windows.Storage.Streams; sys_platform == 'win32'",
+  "winrt-Windows.Globalization; sys_platform == 'win32'",
+  "winrt-Windows.Foundation; sys_platform == 'win32'",
+  "winrt-Windows.Foundation.Collections; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+playlab-server = "playlab.server:main"
+playlab-calibrate = "playlab.calibrate:main"
+
+[tool.setuptools.packages.find]
+include = ["playlab*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
