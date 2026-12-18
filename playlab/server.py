@@ -226,11 +226,21 @@ def play_loop(seconds: int = 300, currency_roi: str | None = None) -> list:
 
 
 @mcp.tool()
-def follow_onboarding(max_steps: int = 30, seconds: int = 300) -> list:
+def follow_onboarding(max_steps: int = 30, seconds: int = 300, keep_playing: bool = False,
+                      currency_roi: str | None = None) -> list:
     """Play through the game's opening: each step reads the screen, picks the next tutorial input (click, walk, key,
-    hold, wait) and sends it through the guard. Stops when the tutorial is done, the screen is stuck, or limits hit."""
-    res = skills.follow_onboarding(_s(), max_steps, seconds)
+    hold, aim and shoot, camera, wait) and sends it through the guard. Stops when the tutorial is done, the screen is
+    stuck, or limits hit. keep_playing=True carries on with the core activity and logs currency_roi for income/min."""
+    res = skills.follow_onboarding(_s(), max_steps, seconds, keep_playing, currency_roi)
     return [res, _sheet(res["since"], 16)]
+
+
+@mcp.tool()
+def scope_hunt(seconds: int = 300, currency_roi: str | None = None) -> list:
+    """For crosshair games: sweep the aim, fire when a target tag shows on the crosshair, click through reveals.
+    No model calls; logs shots, catches per minute and the currency for income per minute."""
+    res = skills.scope_hunt(_s(), seconds, currency_roi)
+    return [res, _sheet(res["since"], 12)]
 
 
 @mcp.tool()

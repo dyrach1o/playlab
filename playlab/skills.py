@@ -5,7 +5,7 @@ import re
 import time
 from typing import Any
 
-from . import numparse
+from . import numparse, screens
 from .guard import GuardError
 from .plan import run_plan
 
@@ -369,10 +369,13 @@ def _action_steps(act: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"do": "wait", "ms": ms}]
 
 
-def follow_onboarding(session, max_steps: int = 30, seconds: int = 300) -> dict[str, Any]:
-    """Look, decide the next tutorial input with the vision model, do it through the guard, repeat until done."""
+def follow_onboarding(session, max_steps: int = 30, seconds: int = 300, keep_playing: bool = False,
+                      currency_roi: str | None = None) -> dict[str, Any]:
+    """Look, decide the next tutorial input with the vision model, do it through the guard, repeat until done.
+    keep_playing: carry on with the core activity after the tutorial (autoplay), logging the currency region."""
     t0 = time.time()
-    session.mark("onboarding_start")
+    session.mark("autoplay_start" if keep_playing else "onboarding_start")
+    series: list[tuple[float, float | None]] = []
     history: list[str] = []
     log: list[dict[str, Any]] = []
     loop_hints: list[str] = []
@@ -385,22 +388,32 @@ def follow_onboarding(session, max_steps: int = 30, seconds: int = 300) -> dict[
         if time.time() - t0 > seconds:
             break
         session.wait_target_front()
+        if currency_roi:
+            try:
+                series.append((round(time.time() - t0, 1), session.ocr(currency_roi).get("number")))
+            except Exception:
+                pass
         frame = session.frame()
         fp = fingerprint(frame)
-        try:
-            decision = session.vision.next_action(frame, history)
-        except Exception as exc:  # one bad reply should not end the run
-            session.log.log("onboarding_skip", error=str(exc)[:200])
-            session.guard.interruptible_sleep(1.0)
-            continue
+        known = session.playbook.lookup(fp)
+        if known:  # this screen was solved before: replay without a model call
+            decision = {"situation": known["situation"], "action": dict(known["action"]), "source": "playbook"}
+        else:
+            try:
+                decision = session.vision.next_action(frame, history)
+                decision["source"] = "vision"
+            except Exception as exc:  # one bad reply should not end the run
+                session.log.log("onboarding_skip", error=str(exc)[:200])
+                session.guard.interruptible_sleep(1.0)
+                continue
         act = decision.get("action") or {}
         if decision.get("loop_hint"):
             loop_hints.append(decision["loop_hint"])
         entry = {"i": i, "rel": round(time.time() - session.log.t0, 2), "situation": decision.get("situation"),
-                 "action": act, "tutorial_active": decision.get("tutorial_active")}
+                 "action": act, "tutorial_active": decision.get("tutorial_active"), "source": decision["source"]}
         session.log.log("onboarding_step", **entry)
         log.append(entry)
-        if decision.get("done"):
+        if decision.get("done") and not keep_playing:
             done = True
             break
         if UNSAFE_WORDS.search(str(act.get("reason", ""))) or SOCIAL_WORDS.search(str(act.get("reason", ""))):
@@ -413,16 +426,95 @@ def follow_onboarding(session, max_steps: int = 30, seconds: int = 300) -> dict[
         if res["error"]:
             error = res["error"]
             break
+        after = fingerprint(session.frame())
+        progressed = screens.distance(fp, after) > 12
+        session.playbook.record(fp, str(decision.get("situation") or ""), act, progressed)
+        entry["progressed"] = progressed
         stuck = stuck + 1 if fp == last_fp else 0
         last_fp = fp
         if stuck >= 4:
             error = "screen did not change for 4 steps"
             break
-    session.write_json("onboarding.json", {"steps": log, "done": done, "loop_hints": loop_hints, "error": error})
-    session.mark("onboarding_end")
+    name = "autoplay" if keep_playing else "onboarding"
+    session.write_json(f"{name}.json", {"steps": log, "done": done, "loop_hints": loop_hints, "error": error,
+                                        "currency": series, "per_minute": income_rate(series)})
+    session.mark(f"{name}_end")
     return {"steps": len(log), "done": done, "error": error, "loop_hints": loop_hints[-3:],
+            "from_playbook": sum(1 for s in log if s.get("source") == "playbook"), "playbook_size": len(session.playbook),
+            "currency": series[-12:], "per_minute": income_rate(series),
             "seconds": round(time.time() - t0, 1), "since": t0,
             "situations": [s["situation"] for s in log][-12:]}
+
+
+DEFAULT_TAGS = ["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "SECRET", "ANCIENT", "DIVINE",
+                "ETHEREAL", "COSMIC", "ETERNAL"]
+
+
+def scope_hunt(session, seconds: int = 300, currency_roi: str | None = None, max_catches: int = 0) -> dict[str, Any]:
+    """Crosshair games: sweep the aim, read the centre with OCR, fire when a target tag sits on the crosshair.
+    Runs locally with no model calls. Settings in the game yaml under hunt: (tags, centre, continue_words, sweep)."""
+    from . import imaging, ocr
+    cfg = session.game_cfg.get("hunt") or {}
+    tags = [t.upper() for t in cfg.get("tags", DEFAULT_TAGS)]
+    centre = cfg.get("centre", [0.36, 0.36, 0.64, 0.58])
+    cont_words = [w.upper() for w in cfg.get("continue_words", ["CLICK TO CONTINUE", "TAP TO CONTINUE"])]
+    sweep = float(cfg.get("sweep_deg", 1.2))
+    sweep_span = int(cfg.get("sweep_steps", 40))
+    rows = [float(x) for x in cfg.get("pitch_rows", [0.0, 4.0, -4.0])]
+    tag_re = re.compile(r"\b(" + "|".join(sorted(map(re.escape, tags), key=len, reverse=True)) + r")\b")
+    t0 = time.time()
+    session.mark("hunt_start")
+    shots = catches = 0
+    events: list[dict[str, Any]] = []
+    series: list[tuple[float, float | None]] = []
+    direction, step_i, row_i = 1, 0, 0
+    last_sample = 0.0
+    if rows[0]:
+        session.input.look(0, rows[0])  # start on the first row (rows are offsets from the starting aim)
+    while time.time() - t0 < seconds:
+        session.wait_target_front()
+        if currency_roi and time.time() - last_sample > 10:
+            series.append((round(time.time() - t0, 1), session.ocr(currency_roi, log=True).get("number")))
+            last_sample = time.time()
+        frame = session.frame()
+        # a reveal screen waits for a click
+        bottom = ocr.read(imaging.crop_norm(frame, [0.3, 0.84, 0.7, 0.99]), session.ocr_engine).text.upper()
+        if any(w in bottom for w in cont_words):
+            catches += 1
+            events.append({"rel": round(time.time() - t0, 1), "event": "reveal"})
+            session.capturer.force_keyframe(f"catch_{catches}")
+            session.input.click(0.5, 0.6)
+            session.guard.interruptible_sleep(1.0)
+            if max_catches and catches >= max_catches:
+                break
+            continue
+        text = ocr.read(imaging.crop_norm(frame, centre), session.ocr_engine, upscale=1).text.upper()
+        m = tag_re.search(text)
+        if m:
+            session.input.look(0.4, 0)  # small nudge so the game registers the hover
+            session.input.mouse_hold(150)
+            shots += 1
+            events.append({"rel": round(time.time() - t0, 1), "event": "shot", "tag": m.group(1)})
+            session.log.log("hunt_shot", tag=m.group(1))
+            session.guard.interruptible_sleep(2.5)
+            continue
+        session.input.look(sweep * direction, 0)
+        step_i += 1
+        if step_i >= sweep_span:
+            step_i, direction = 0, -direction
+            row_i = (row_i + 1) % len(rows)
+            nxt = rows[row_i] - rows[row_i - 1]
+            if nxt:
+                session.input.look(0, nxt)
+        session.guard.interruptible_sleep(0.06)
+    if currency_roi:
+        series.append((round(time.time() - t0, 1), session.ocr(currency_roi).get("number")))
+    data = {"seconds": round(time.time() - t0, 1), "shots": shots, "catches": catches,
+            "catches_per_minute": round(catches / max(1e-6, (time.time() - t0) / 60), 2),
+            "currency": series, "per_minute": income_rate(series), "events": events}
+    session.write_json("hunt.json", data)
+    session.mark("hunt_end")
+    return {**{k: v for k, v in data.items() if k != "events"}, "since": t0}
 
 
 def explore(session, seconds: int = 120, leg_ms: int = 900, run_key: str | None = None) -> dict[str, Any]:

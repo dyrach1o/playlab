@@ -16,6 +16,7 @@ from .events import EventLog
 from .guard import Guard
 from .hotkeys import Hotkeys
 from .input import Input
+from .playbook import Playbook
 from .record import Recorder
 from .settings import CACHE_DIR, SESSIONS_DIR, effective_config, load_game
 from .vision import Vision
@@ -49,6 +50,7 @@ class Session:
         self.vision = Vision(self.cfg, self.log)
         self.screen_cache = screens.ScreenCache(CACHE_DIR / "screens" / f"{game}.json",
                                                 int(self.cfg.get("vision", {}).get("hash_distance", 6)))
+        self.playbook = Playbook(CACHE_DIR / "playbooks" / f"{game}.json")
         self.hotkeys = Hotkeys(self.cfg, lambda: self.mark("hotkey"), self._new_screen,
                                lambda: self.guard.kill("F12"))
         self.ocr_engine = self.cfg.get("ocr", {}).get("engine", "auto")
