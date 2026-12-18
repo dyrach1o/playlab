@@ -344,6 +344,16 @@ def _action_steps(act: dict[str, Any]) -> list[dict[str, Any]]:
         key = str(act.get("key") or "w").lower()
         steps.append({"do": "hold", "key": key if key in ("w", "a", "s", "d") else "w", "ms": ms})
         return steps
+    if kind == "aim_shoot":
+        # Scope or first-person aim: move the view so the target box sits under the screen centre, nudge the mouse so
+        # the game registers the hover, then fire. deg_per_view is how far one look-degree shifts the view (game yaml).
+        if len(box) != 4:
+            return [{"do": "wait", "ms": 300}]
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        per = act.get("_view_per_deg") or (0.0046, 0.0084)
+        dx, dy = (cx - 0.5) / per[0], (cy - 0.5) / per[1]
+        return [{"do": "look", "dx": round(dx, 1), "dy": round(dy, 1)}, {"do": "wait", "ms": 120},
+                {"do": "look", "dx": 0.4, "dy": 0}, {"do": "mouse_hold", "ms": 150}, {"do": "wait", "ms": 600}]
     if kind == "camera":
         steps = []
         turn, pitch = float(act.get("turn_deg") or 0), float(act.get("pitch_deg") or 0)
@@ -395,7 +405,10 @@ def follow_onboarding(session, max_steps: int = 30, seconds: int = 300) -> dict[
             break
         if UNSAFE_WORDS.search(str(act.get("reason", ""))) or SOCIAL_WORDS.search(str(act.get("reason", ""))):
             act = {"type": "wait", "ms": 500}
-        res = run_plan(session, _action_steps(act) + [{"do": "wait_change", "timeout_ms": 1500}])
+        if act.get("type") == "aim_shoot":
+            act["_view_per_deg"] = (session.game_cfg.get("aim") or {}).get("view_per_deg")
+        res = run_plan(session, _action_steps(act) + [{"do": "wait_change", "timeout_ms": 1500}],
+                       purchase_check_after_click=act.get("type") != "aim_shoot")
         history.append(f"{act.get('type')} {act.get('key') or act.get('box') or act.get('turn_deg') or ''}".strip())
         if res["error"]:
             error = res["error"]

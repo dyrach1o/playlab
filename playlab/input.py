@@ -167,6 +167,28 @@ class Input:
                 self._held_buttons.discard("right")
             pdi.mouseUp(button="right")
 
+    def drag(self, x0: float, y0: float, x1: float, y1: float, ms: int = 400) -> None:
+        """Press at one point, move to another and release: scrollbars, sliders, lists that ignore the wheel."""
+        a, b = self._to_abs(x0, y0), self._to_abs(x1, y1)
+        self.guard.check("drag", point=(x0, y0), to=(x1, y1))
+        if self.guard.in_purchase_box((x1, y1)):
+            raise ValueError("drag ends inside a purchase prompt")
+        pdi.moveTo(*a)
+        time.sleep(0.05)
+        pdi.mouseDown(button="left")
+        with self._lock:
+            self._held_buttons.add("left")
+        try:
+            steps = max(4, ms // 25)
+            for i in range(1, steps + 1):
+                self.guard.raise_if_stopped()
+                pdi.moveTo(a[0] + (b[0] - a[0]) * i // steps, a[1] + (b[1] - a[1]) * i // steps)
+                time.sleep(ms / 1000 / steps)
+        finally:
+            with self._lock:
+                self._held_buttons.discard("left")
+            pdi.mouseUp(button="left")
+
     def look(self, dx: float, dy: float) -> None:
         """Relative mouse motion with no button held: aims first-person and scope views (mouse-locked cameras).
         dx, dy are in degrees, converted with pixels_per_degree."""

@@ -38,7 +38,7 @@ the single next input that moves the player forward in the tutorial or the core 
  "situation": "one sentence: what the game is asking for right now",
  "tutorial_active": true,
  "done": false,
- "action": {"type": "click|walk|key|hold_click|camera|wait", "box": [x0,y0,x1,y1], "turn_deg": 0, "pitch_deg": 0,
+ "action": {"type": "click|walk|key|hold_click|camera|aim_shoot|wait", "box": [x0,y0,x1,y1], "turn_deg": 0, "pitch_deg": 0,
             "zoom": 0, "ms": 1200, "key": "e", "reason": "short"},
  "loop_hint": "if the core repeated activity is now clear, describe it as inputs (e.g. 'hold click on monsters, walk to the sell pad'), else empty"
 }
@@ -47,7 +47,10 @@ Fields: click and hold_click use box (the button or object, normalised 0-1); wal
 legs (500-1500 ms) and small turns (at most 60 degrees) and look again; follow arrows or paths drawn on the ground and
 in the HUD toward the marked spot; walking into a stall or pad usually opens its menu, so steer around ones you do
 not need; key presses the key shown on screen; camera turns by turn_deg, tilts by pitch_deg (negative = look down) and zooms
-by zoom steps (positive = out), for when the target is off screen or too close; wait does nothing for ms.
+by zoom steps (positive = out), for when the target is off screen or too close; aim_shoot is for scope or crosshair
+views: box is the target (a monster, enemy or object to hit), it is moved under the crosshair at the screen centre and
+fired; pick the target nearest the centre; wait does nothing for ms. Reveal screens that say "click to continue" need a
+click anywhere in the middle.
 Rules: never choose anything that costs Robux (R$ symbol, game passes, Premium, 'Buy' with the Robux icon); close such
 offers with their X instead. Prefer arrows, highlighted buttons, glowing paths and on-screen instructions. Set done true when
 no tutorial instruction is visible and the player is free to play."""
