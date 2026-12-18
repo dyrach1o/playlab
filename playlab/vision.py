@@ -43,7 +43,10 @@ the single next input that moves the player forward in the tutorial or the core 
  "loop_hint": "if the core repeated activity is now clear, describe it as inputs (e.g. 'hold click on monsters, walk to the sell pad'), else empty"
 }
 Fields: click and hold_click use box (the button or object, normalised 0-1); walk turns the camera by turn_deg
-(negative = left) and then holds W for ms; key presses the key shown on screen; camera turns by turn_deg, tilts by pitch_deg (negative = look down) and zooms
+(negative = left) and then holds key ("w" forward, "a"/"d" sidestep, "s" back; default "w") for ms. Walk in short
+legs (500-1500 ms) and small turns (at most 60 degrees) and look again; follow arrows or paths drawn on the ground and
+in the HUD toward the marked spot; walking into a stall or pad usually opens its menu, so steer around ones you do
+not need; key presses the key shown on screen; camera turns by turn_deg, tilts by pitch_deg (negative = look down) and zooms
 by zoom steps (positive = out), for when the target is off screen or too close; wait does nothing for ms.
 Rules: never choose anything that costs Robux (R$ symbol, game passes, Premium, 'Buy' with the Robux icon); close such
 offers with their X instead. Prefer arrows, highlighted buttons, glowing paths and on-screen instructions. Set done true when
@@ -99,7 +102,20 @@ class Vision:
         jpeg = imaging.to_jpeg(img, 82, self.max_edge)
         url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
         hint = "Inputs already tried, oldest first: " + "; ".join(history[-8:]) if history else ""
-        return self._call(self.model, url, hint, prompt=NEXT_ACTION_PROMPT)
+        last: Exception | None = None
+        for model in [m for m in (self.model, self.model, self.fallback) if m]:
+            try:
+                data = self._call(model, url, hint, prompt=NEXT_ACTION_PROMPT)
+                act = data.get("action") or {}
+                box = act.get("box") or []
+                if len(box) == 4 and max(box) > 1.0:
+                    scale = 1000.0 if max(box) <= 1000 else max(box)
+                    act["box"] = [round(v / scale, 4) for v in box]
+                return data
+            except Exception as exc:
+                last = exc
+                self.log.log("vision_error", model=model, error=str(exc)[:300])
+        raise VisionError(str(last))
 
     def _call(self, model: str, image_url: str, hint: str, prompt: str = PROMPT) -> dict[str, Any]:
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt + (f"\nContext: {hint}" if hint else "")},

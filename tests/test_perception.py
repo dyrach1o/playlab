@@ -63,6 +63,8 @@ def test_safe_button():
     assert not safe_button({"label": "2x Coins", "kind": "buy_robux", "box": [0, 0.4, 0.1, 0.5]})
     assert not safe_button({"label": "Buy 99 R$", "kind": "action", "box": [0, 0.4, 0.1, 0.5]})
     assert not safe_button({"label": "Bad", "kind": "nav", "box": [0.5, 0.5, 0.4, 0.4]})
+    for social in ("TRADE", "Invite Friends", "Send Request", "Report"):
+        assert not safe_button({"label": social, "kind": "nav", "box": [0, 0.4, 0.1, 0.5]})
 
 
 def test_onboarding_action_steps():

@@ -167,6 +167,20 @@ class Input:
                 self._held_buttons.discard("right")
             pdi.mouseUp(button="right")
 
+    def look(self, dx: float, dy: float) -> None:
+        """Relative mouse motion with no button held: aims first-person and scope views (mouse-locked cameras).
+        dx, dy are in degrees, converted with pixels_per_degree."""
+        tx, ty = int(round(dx * self.px_per_deg)), int(round(dy * self.px_per_deg))
+        self.guard.check("look", dx=dx, dy=dy)
+        steps = max(1, max(abs(tx), abs(ty)) // max(1, self.turn_step_px))
+        done_x = done_y = 0
+        for s in range(1, steps + 1):
+            self.guard.raise_if_stopped()
+            nx, ny = tx * s // steps, ty * s // steps
+            pdi.moveRel(nx - done_x, ny - done_y, relative=True)
+            done_x, done_y = nx, ny
+            time.sleep(self.turn_step_ms / 1000)
+
     def zoom(self, steps: int, use_keys: bool = False) -> None:
         """Zoom the camera: positive steps zoom out, negative zoom in. Wheel over the view centre, or the O / I keys."""
         steps = max(-30, min(30, int(steps)))

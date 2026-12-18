@@ -15,6 +15,7 @@ STEP_HELP = {
     "mouse_hold": "{do:'mouse_hold', ms:1500, x?:0.5, y?:0.5}",
     "turn": "{do:'turn', deg:90, pitch?:0}",
     "scroll": "{do:'scroll', n:-3, x?:0.5, y?:0.5}",
+    "look": "{do:'look', dx:20, dy:10}  (mouse move with no button, for scope and first-person aim; degrees)",
     "zoom": "{do:'zoom', steps:5}  (positive = out; keys?:true uses O/I)",
     "wait": "{do:'wait', ms:500}",
     "wait_change": "{do:'wait_change', timeout_ms:2000, expect?:true}",
@@ -64,6 +65,8 @@ def run_plan(session, steps: list[dict[str, Any]], default_gap_ms: int = 120,
                 inp.turn(float(s.get("deg", 0)), float(s.get("pitch", 0)))
             elif do == "scroll":
                 inp.scroll(int(s.get("n", -3)), s.get("x"), s.get("y"))
+            elif do == "look":
+                inp.look(float(s.get("dx", 0)), float(s.get("dy", 0)))
             elif do == "zoom":
                 inp.zoom(int(s.get("steps", 3)), bool(s.get("keys", False)))
             elif do == "wait":

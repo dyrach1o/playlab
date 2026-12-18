@@ -18,6 +18,8 @@ REGION_FILTERS = {
 }
 UNSAFE_KINDS = {"buy_robux"}
 UNSAFE_WORDS = re.compile(r"robux|r\$|premium|gamepass|game pass|purchase|gift|\bvip\b|starter pack|bundle", re.I)
+# Anything that reaches other real players is never clicked: requests, messages and reports go to people.
+SOCIAL_WORDS = re.compile(r"\btrade|invite|friend|\bchat\b|report|kick|\bsend\b|request|accept|\bduel\b|challenge", re.I)
 
 
 def _cx(b): return (b["box"][0] + b["box"][2]) / 2
@@ -33,7 +35,7 @@ def _center(b) -> tuple[float, float]:
 def safe_button(b: dict[str, Any]) -> bool:
     if b.get("kind") in UNSAFE_KINDS:
         return False
-    if UNSAFE_WORDS.search(b.get("label", "")):
+    if UNSAFE_WORDS.search(b.get("label", "")) or SOCIAL_WORDS.search(b.get("label", "")):
         return False
     box = b.get("box") or [0, 0, 0, 0]
     return len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1
@@ -339,7 +341,8 @@ def _action_steps(act: dict[str, Any]) -> list[dict[str, Any]]:
         turn = float(act.get("turn_deg") or 0)
         if abs(turn) >= 5:
             steps.append({"do": "turn", "deg": max(-180.0, min(180.0, turn))})
-        steps.append({"do": "hold", "key": "w", "ms": ms})
+        key = str(act.get("key") or "w").lower()
+        steps.append({"do": "hold", "key": key if key in ("w", "a", "s", "d") else "w", "ms": ms})
         return steps
     if kind == "camera":
         steps = []
@@ -374,7 +377,12 @@ def follow_onboarding(session, max_steps: int = 30, seconds: int = 300) -> dict[
         session.wait_target_front()
         frame = session.frame()
         fp = fingerprint(frame)
-        decision = session.vision.next_action(frame, history)
+        try:
+            decision = session.vision.next_action(frame, history)
+        except Exception as exc:  # one bad reply should not end the run
+            session.log.log("onboarding_skip", error=str(exc)[:200])
+            session.guard.interruptible_sleep(1.0)
+            continue
         act = decision.get("action") or {}
         if decision.get("loop_hint"):
             loop_hints.append(decision["loop_hint"])
@@ -385,7 +393,7 @@ def follow_onboarding(session, max_steps: int = 30, seconds: int = 300) -> dict[
         if decision.get("done"):
             done = True
             break
-        if UNSAFE_WORDS.search(str(act.get("reason", ""))):
+        if UNSAFE_WORDS.search(str(act.get("reason", ""))) or SOCIAL_WORDS.search(str(act.get("reason", ""))):
             act = {"type": "wait", "ms": 500}
         res = run_plan(session, _action_steps(act) + [{"do": "wait_change", "timeout_ms": 1500}])
         history.append(f"{act.get('type')} {act.get('key') or act.get('box') or act.get('turn_deg') or ''}".strip())
